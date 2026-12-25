@@ -64,14 +64,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--formats", nargs="+", choices=("png", "pdf", "svg"),
                         default=("png", "pdf", "svg"))
     args = parser.parse_args(argv)
-    from .style import publication_style
+    if args.seed < 0:
+        parser.error("--seed must be a nonnegative integer")
+    if args.dpi <= 0:
+        parser.error("--dpi must be a positive integer")
+    if len(set(args.formats)) != len(args.formats):
+        parser.error("--formats must not repeat")
     import matplotlib.pyplot as plt
     # Retain font export settings, which are consulted at save time.
     with publication_style():
         fig = build_demo(args.seed)
-        for path in save_figure(fig, args.out / "synthetic_panels", formats=args.formats, dpi=args.dpi):
-            print(path)
-        plt.close(fig)
+        try:
+            for path in save_figure(fig, args.out / "synthetic_panels", formats=args.formats, dpi=args.dpi):
+                print(path)
+        finally:
+            plt.close(fig)
     return 0
 
 

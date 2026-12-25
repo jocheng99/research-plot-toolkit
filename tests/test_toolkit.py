@@ -1,4 +1,6 @@
 import math
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -58,11 +60,47 @@ class ToolkitTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_figure(fig, Path(tmp) / "bad", formats=("gif",))
 
+    def test_nested_style(self):
+        original = matplotlib.rcParams["font.size"]
+        with publication_style(font_size=11):
+            with publication_style(font_size=14):
+                self.assertEqual(matplotlib.rcParams["font.size"], 14)
+            self.assertEqual(matplotlib.rcParams["font.size"], 11)
+        self.assertEqual(matplotlib.rcParams["font.size"], original)
+
+    def test_export_validation_precedes_writes(self):
+        fig, _ = plt.subplots()
+        with TemporaryDirectory() as tmp:
+            stem = Path(tmp) / "new" / "panel"
+            for kwargs in (dict(formats=("png", "png")), dict(formats=()),
+                           dict(dpi=0), dict(formats="png")):
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(ValueError):
+                        save_figure(fig, stem, **kwargs)
+                    self.assertFalse(stem.parent.exists())
+
     def test_demo_repeatability(self):
         a, b, c = build_demo(7), build_demo(7), build_demo(8)
         get_y = lambda f: f.axes[0].lines[0].get_ydata()
         np.testing.assert_array_equal(get_y(a), get_y(b))
         self.assertFalse(np.array_equal(get_y(a), get_y(c)))
+
+    def test_cli_invalid_arguments(self):
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp) / "not-created"
+            cases = ((["--seed", "-1"], "--seed must be a nonnegative integer"),
+                     (["--dpi", "0"], "--dpi must be a positive integer"),
+                     (["--formats", "png", "png"], "--formats must not repeat"))
+            before = set(plt.get_fignums())
+            for args, message in cases:
+                with self.subTest(args=args):
+                    stderr = StringIO()
+                    with redirect_stderr(stderr), self.assertRaises(SystemExit) as exc:
+                        main(["--out", str(out), *args])
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn(message, stderr.getvalue())
+                    self.assertFalse(out.exists())
+                    self.assertEqual(set(plt.get_fignums()), before)
 
     def test_cli(self):
         with TemporaryDirectory() as tmp:
