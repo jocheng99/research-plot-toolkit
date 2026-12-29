@@ -45,35 +45,25 @@ def panel_labels(axes: Iterable[Axes], *, start: int = 0,
             for i, ax in enumerate(axes, start)]
 
 
-def save_figure(fig: Figure, stem: str | Path, *,
-                formats: Iterable[str] = ("png", "pdf", "svg"),
-                dpi: int = 300, tight: bool = False) -> list[Path]:
-    """Save multiple formats to one extension-free path, creating its parent.
+COLUMN_WIDTHS_MM = {"single": 89.0, "double": 180.0}
 
-    PNG uses dpi; PDF/SVG preserve vector artists (rasterized artists may remain
-    raster). By default no tight bounding box is applied so figure_size's exact
-    physical dimensions are retained. tight=True is available for other layouts.
-    Existing outputs are overwritten by design; use a new stem to preserve them.
+
+def column_size(columns: str = "single", height_mm: float = 65.0, *,
+                width_mm: float | None = None) -> tuple[float, float]:
+    """Convenient starting widths, not specific journal requirements.
+
+    Use columns="custom" with width_mm, or figure_size for arbitrary dimensions.
     """
-    base = Path(stem)
-    if not base.name or base.suffix:
-        raise ValueError("stem must be an extension-free filename")
-    if isinstance(formats, str):
-        raise ValueError("formats must be a sequence of format names")
-    kinds = tuple(formats)
-    if not kinds or any(k not in FORMATS for k in kinds):
-        raise ValueError("formats must be drawn from png, pdf, svg")
-    if len(set(kinds)) != len(kinds):
-        raise ValueError("formats must not repeat")
-    if isinstance(dpi, bool) or not isinstance(dpi, int) or dpi <= 0:
-        raise ValueError("dpi must be a positive integer")
-    base.parent.mkdir(parents=True, exist_ok=True)
-    paths = []
-    for kind in kinds:
-        path = base.with_suffix(f".{kind}")
-        # Matplotlib interprets bbox_inches=None via rcParams; force a fixed
-        # bounding box unless the caller opts into tight cropping.
-        with mpl.rc_context({"savefig.bbox": "tight" if tight else None}):
-            fig.savefig(path, format=kind, dpi=dpi)
-        paths.append(path)
-    return paths
+    if columns == "custom":
+        if width_mm is None:
+            raise ValueError("custom columns require width_mm")
+        width = width_mm
+    else:
+        if columns not in COLUMN_WIDTHS_MM or width_mm is not None:
+            raise ValueError("choose single, double, or custom with width_mm")
+        width = COLUMN_WIDTHS_MM[columns]
+    return figure_size(width, height_mm)
+
+
+# Preserve imports from research_plot_toolkit.layout used by older callers.
+from .export import save_figure  # noqa: E402

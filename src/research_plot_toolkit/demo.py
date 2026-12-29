@@ -2,10 +2,13 @@
 
 import argparse
 from pathlib import Path
+import sys
 
 import numpy as np
 
-from .layout import figure_size, panel_labels, save_figure
+from .layout import column_size, figure_size, panel_labels, save_figure
+from .comparison import share_color_scale
+from .export import save_batch
 from .style import PALETTE, publication_style
 
 
@@ -56,6 +59,55 @@ def build_demo(seed: int = 42):
         return fig
 
 
+def build_gallery(seed: int = 42):
+    """Three standalone generic figures with entirely synthetic data."""
+    import matplotlib.pyplot as plt
+
+    rng = np.random.default_rng(seed)
+    t = np.linspace(0, 120, 121)
+    z = np.linspace(0, 5, 81)
+    ridge = 1.5 + .6 * np.sin(t / 30)
+    field = np.exp(-((z[:, None] - ridge[None, :]) / .42) ** 2)
+    with publication_style():
+        height, ax = plt.subplots(figsize=column_size("single", 75), layout="constrained")
+        im = ax.pcolormesh(t, z, field, cmap="viridis", vmin=0, vmax=1, shading="auto")
+        ax.set(xlabel="Elapsed time (min)", ylabel="Height (km)", title="Synthetic field")
+        height.colorbar(im, ax=ax, label="Intensity (a.u.)")
+
+        scatter, ax = plt.subplots(figsize=column_size("single", 80), layout="constrained")
+        x = rng.uniform(.1, .9, 40)
+        y = .1 + .8*x + rng.normal(0, .05, x.size)
+        ax.scatter(x, y, color=PALETTE[0], alpha=.8, label="Synthetic pairs")
+        ax.plot([0, 1], [0, 1], color=PALETTE[-1], linestyle="--", label="1:1")
+        ax.set(xlabel="Reference (a.u.)", ylabel="Comparison (a.u.)", xlim=(0, 1), ylim=(0, 1))
+        ax.set_aspect("equal", adjustable="box")
+        ax.legend()
+
+        heatmap, axes = plt.subplots(1, 2, figsize=column_size("double", 65), layout="constrained")
+        xgrid = np.linspace(-2, 2, 60)
+        ygrid = np.linspace(-2, 2, 60)
+        xmat, ymat = np.meshgrid(xgrid, ygrid)
+        images = []
+        for ax, offset in zip(axes, (-.5, .5)):
+            values = np.exp(-((xmat - offset)**2 + ymat**2))
+            images.append(ax.pcolormesh(xgrid, ygrid, values, shading="auto"))
+            ax.set(xlabel="x (a.u.)", ylabel="y (a.u.)")
+            ax.set_aspect("equal")
+        share_color_scale(images, vmin=0, vmax=1, cmap="viridis")
+        heatmap.colorbar(images[0], ax=list(axes), label="Intensity (a.u.)")
+        panel_labels(axes)
+    return {"time_height": height, "scatter": scatter, "heatmap": heatmap}
+
+
+def _print_path(path):
+    try:
+        print(path)
+    except UnicodeEncodeError:
+        stream = sys.stdout
+        encoding = stream.encoding or "ascii"
+        stream.write((str(path) + "\n").encode(encoding, errors="backslashreplace").decode(encoding))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("outputs"), help="output directory")
@@ -63,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dpi", type=int, default=300, help="PNG resolution")
     parser.add_argument("--formats", nargs="+", choices=("png", "pdf", "svg"),
                         default=("png", "pdf", "svg"))
+    parser.add_argument("--gallery", action="store_true", help="render three standalone synthetic examples")
+    parser.add_argument("--no-overwrite", action="store_true", help="refuse existing target files")
+    parser.add_argument("--metadata", action="store_true", help="write local JSON export records")
+    parser.add_argument("--svg-text", choices=("none", "path"), help="editable SVG text or outlined glyphs")
     args = parser.parse_args(argv)
     if args.seed < 0:
         parser.error("--seed must be a nonnegative integer")
@@ -73,12 +129,21 @@ def main(argv: list[str] | None = None) -> int:
     import matplotlib.pyplot as plt
     # Retain font export settings, which are consulted at save time.
     with publication_style():
-        fig = build_demo(args.seed)
+        figs = build_gallery(args.seed) if args.gallery else {"synthetic_panels": build_demo(args.seed)}
         try:
-            for path in save_figure(fig, args.out / "synthetic_panels", formats=args.formats, dpi=args.dpi):
-                print(path)
+            outputs = save_batch(
+                [(fig, args.out / name) for name, fig in figs.items()],
+                formats=args.formats, dpi=args.dpi, overwrite=not args.no_overwrite,
+                metadata=args.metadata, svg_text=args.svg_text,
+            )
+            for paths in outputs:
+                for path in paths:
+                    _print_path(path)
+        except (OSError, ValueError) as exc:
+            parser.exit(2, f"export error: {exc}\n")
         finally:
-            plt.close(fig)
+            for fig in figs.values():
+                plt.close(fig)
     return 0
 
 

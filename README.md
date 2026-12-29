@@ -1,5 +1,7 @@
 # Research Plot Toolkit
 
+[![Tests](https://github.com/jocheng99/research-plot-toolkit/actions/workflows/tests.yml/badge.svg)](https://github.com/jocheng99/research-plot-toolkit/actions/workflows/tests.yml)
+
 A small set of Python/Matplotlib helpers for clear, reproducible research figures:
 scoped styling, physical panel sizing, sequential labels, and multi-format export.
 All example values are synthetic. There are no private datasets, model services or
@@ -88,6 +90,62 @@ export has integer pixel dimensions; PDF/SVG can retain vector artists, but
 rasterized artists remain rasterized. Fonts must be installed locally; the
 default font is not guaranteed to cover all scripts.
 
+### v0.2: repeatable layouts and safe export
+
+```python
+from research_plot_toolkit import (
+    column_size, select_font_families, font_report, publication_style,
+    share_color_scale, align_axis_limits, shared_legend, save_batch,
+)
+import matplotlib.pyplot as plt
+import numpy as np
+
+families = select_font_families(["DejaVu Sans"], cjk=True)
+print(font_report(families, "Time 时间"))
+with publication_style(font_family=families):
+    fig, axes = plt.subplots(1, 2, figsize=column_size("double", 70),
+                             layout="constrained")
+    first = axes[0].imshow(np.arange(9).reshape(3, 3))
+    second = axes[1].imshow(np.arange(1, 10).reshape(3, 3))
+    share_color_scale([first, second], vmin=0, vmax=10, cmap="viridis")
+    fig.colorbar(first, ax=list(axes), label="Response (a.u.)")
+    align_axis_limits(axes, x=True, y=True)
+    save_batch([(fig, "outputs/comparison")], formats=("png", "pdf", "svg"))
+    plt.close(fig)
+```
+
+| Helper | Important behavior |
+| --- | --- |
+| `column_size("single", 70)` | 89 mm wide, height specified in mm; `"double"` = 180 mm, or `"custom"` with `width_mm`. These are generic starting points, not journal specifications. |
+| `select_font_families(..., cjk=True)` | Detects installed family names; tries common Chinese fonts after preferred fonts. Does not install fonts. |
+| `font_report(families, text)` | Reports installed/missing families and approximate glyph coverage (one regular face per family, no mathtext/layout guarantee). |
+| `pdf_font_report(path)` | Optional local Poppler `pdffonts` check of actual PDF font embedding; explicit unknown status if unavailable. |
+| `share_color_scale(images, vmin=..., vmax=...)` | Common linear normalization and colormap; omitted limits use finite unmasked data. |
+| `align_axis_limits(axes, x=True, y=True)` | Unifies existing limits on matching scales and directions. |
+| `shared_legend(fig, axes)` | One figure legend, deduplicated labels in first-seen order; does not remove old legends. |
+| `save_figure(..., overwrite=False, metadata=True)` | Refuses existing targets; writes optional JSON export record while returning figure paths. |
+| `save_batch([(fig, stem), ...])` | Validates filenames and collisions for all figures first; by default refuses overwrite and writes JSON records. |
+
+Save with `svg_text="path"` if SVG must not rely on viewer-installed fonts.
+This outlines glyphs, sacrificing editable text; default SVG behavior still
+follows Matplotlib settings. Under `publication_style`, PDF uses Type 42 font
+policy. If Poppler's `pdffonts` executable is available locally, metadata also checks
+actual PDF embedding; if not available, the embedding status remains unknown.
+Neither policy nor glyph coverage advice proves final appearance: inspect
+vector output in your target viewer. JSON records store requested and observed sizes (best-effort MediaBox
+inspection for toolkit-generated PDF), DPI, version, font policy and output
+basenames/sizes; they do not store the plot text or raw data. A tight crop may
+change dimensions. The outputs are staged before each figure is published;
+an I/O error or concurrent writer can leave a subset of files. A batch does
+not undo completed figures if a later figure fails.
+
+Render three standalone synthetic time-height, scatter and common-scale
+heatmap examples:
+
+```bash
+research-plot-demo --gallery --out outputs/gallery --metadata --no-overwrite --svg-text path
+```
+
 ### Figure design guidelines
 
 - Pair color with marker shape or line style for categorical traces.
@@ -112,7 +170,7 @@ running the demo or tests (`export MPLBACKEND=Agg` in Bash or
 `$env:MPLBACKEND = "Agg"` in PowerShell). The test suite uses the Pillow image
 library to verify raster dimensions; it is installed automatically with
 Matplotlib and can also be installed explicitly with `python -m pip install ".[test]"`.
-CI checks Linux on Python 3.10 and 3.12 and Windows on Python 3.12.
+CI checks Ubuntu and Windows on Python 3.10 and 3.12.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for reproducible bug reports and tests,
 and [CHANGELOG.md](CHANGELOG.md) for changes.
@@ -129,7 +187,9 @@ and [CHANGELOG.md](CHANGELOG.md) for changes.
 - 若需要更改输出路径、DPI 或随机种子，使用命令行参数；不要无声明改变真实测量数据。
 - 复用时参照 `examples/custom_line.py`；所有坐标轴均应注明真实物理单位。
 - 默认保留毫米尺寸，适合先确定论文版面后出图；具体期刊的最新尺寸和字体要求仍需核实。
-- 如 PNG/PDF/SVG 目标文件已存在，将被覆盖；建议为新版图设置新文件名。
+- v0.2 新增通用单栏/双栏/自定义毫米尺寸、已安装字体检测、共享线性色标/坐标轴/图例、批量导出和 JSON 尺寸/输出配置记录。字体报告只是提示，不保证最终排版或嵌入。
+- 原 `save_figure` 的默认覆盖行为保留；使用 `overwrite=False` 或 `save_batch` 默认保护原文件。命令行可加 `--no-overwrite --metadata`。
+- 三张独立示例：`research-plot-demo --gallery --out outputs/gallery --metadata --no-overwrite`；仅使用合成数据。
 - 测试：`python -m unittest discover -s tests -v`。详见上文 API 表及 [贡献说明](CONTRIBUTING.md)。
 
 ## License

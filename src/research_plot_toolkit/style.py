@@ -12,7 +12,7 @@ PALETTE = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9", "#3
 
 
 @contextmanager
-def publication_style(*, font_size: float = 9.0, font_family: str = "DejaVu Sans") -> Iterator[None]:
+def publication_style(*, font_size: float = 9.0, font_family: str | list[str] | tuple[str, ...] = "DejaVu Sans") -> Iterator[None]:
     """Apply a scoped publication style, restoring prior rcParams on exit.
 
     Fonts are configurable; verify actual journal requirements and installed
